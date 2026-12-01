@@ -1,0 +1,108 @@
+<UserControl x:Class="Recorder.UI.EditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Recorder.UI"
+             Focusable="True" FocusVisualStyle="{x:Null}"
+             PreviewKeyDown="OnKey" PreviewMouseDown="OnAnyMouseDown">
+    <Grid Margin="20,12,20,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Toolbar -->
+        <Grid Grid.Row="0">
+            <StackPanel Orientation="Horizontal">
+                <Button Click="Back_Click" Padding="10,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="M5,0 L0,5 L5,10" Stroke="{StaticResource Text}" StrokeThickness="1.4" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="Clips" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="FileName" VerticalAlignment="Center" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="FileMeta" Style="{StaticResource Mono}" VerticalAlignment="Center" Margin="14,0,0,0"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Show in folder" Click="Reveal_Click"/>
+                <Button Content="Delete" Margin="6,0,0,0" Click="Delete_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Preview -->
+        <Border x:Name="VideoHost" Grid.Row="1" Background="#000000" Margin="0,12,0,10" SizeChanged="VideoHost_SizeChanged" ClipToBounds="True">
+            <Grid>
+                <MediaElement x:Name="Player" Stretch="Uniform" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Volume="0.8"
+                              MediaOpened="Player_MediaOpened" MediaFailed="Player_MediaFailed" MediaEnded="Player_MediaEnded"/>
+                <local:CropOverlay x:Name="Crop" IsHitTestVisible="False"/>
+                <TextBlock x:Name="PreviewError" Style="{StaticResource Mono}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Visibility="Collapsed"/>
+            </Grid>
+        </Border>
+
+        <!-- Transport -->
+        <Grid Grid.Row="2">
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="PlayButton" Style="{StaticResource IconButton}" Click="Play_Click" ToolTip="Play / pause (Space)">
+                    <Path x:Name="PlayIcon" Fill="{StaticResource Text}" Data="M0,0 L10,6 L0,12 Z"/>
+                </Button>
+                <Button Style="{StaticResource IconButton}" Margin="6,0,0,0" Click="StepBack_Click" ToolTip="Previous frame (Left)">
+                    <Path Fill="{StaticResource Text}" Data="M10,0 L3,6 L10,12 Z M0,0 H2 V12 H0 Z"/>
+                </Button>
+                <Button Style="{StaticResource IconButton}" Margin="6,0,0,0" Click="StepForward_Click" ToolTip="Next frame (Right)">
+                    <Path Fill="{StaticResource Text}" Data="M0,0 L7,6 L0,12 Z M8,0 H10 V12 H8 Z"/>
+                </Button>
+                <TextBlock x:Name="TimeText" Style="{StaticResource Mono}" VerticalAlignment="Center" Margin="14,0,0,0"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Set start" Click="SetIn_Click" ToolTip="I"/>
+                <Button Content="Set end" Margin="6,0,0,0" Click="SetOut_Click" ToolTip="O"/>
+            </StackPanel>
+        </Grid>
+
+        <local:Timeline x:Name="TimelineBar" Grid.Row="3" Margin="0,12,0,0"/>
+
+        <!-- Crop and export mode -->
+        <Grid Grid.Row="4" Margin="0,6,0,0">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Crop" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Border Style="{StaticResource SegmentGroup}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="CropOff" Style="{StaticResource Segment}" GroupName="Crop" Content="Off" IsChecked="True" Checked="CropMode_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="Crop" Content="Free" Tag="free" Checked="CropMode_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="Crop" Content="16:9" Tag="1.7777778" Checked="CropMode_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="Crop" Content="9:16" Tag="0.5625" Checked="CropMode_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="Crop" Content="1:1" Tag="1" Checked="CropMode_Checked"/>
+                        <RadioButton Style="{StaticResource Segment}" GroupName="Crop" Content="4:3" Tag="1.3333333" Checked="CropMode_Checked"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock Text="Export" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Border Style="{StaticResource SegmentGroup}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="ModeLossless" Style="{StaticResource Segment}" GroupName="Mode" Content="Lossless" IsChecked="True" Checked="Mode_Checked"/>
+                        <RadioButton x:Name="ModeReencode" Style="{StaticResource Segment}" GroupName="Mode" Content="Re-encode" Checked="Mode_Checked"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <!-- Range and actions -->
+        <Border Grid.Row="5" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,12,0,0">
+            <Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="RangeText" Style="{StaticResource Mono}"/>
+                    <TextBlock x:Name="ExportStatus" Style="{StaticResource Mono}" Margin="20,0,0,0" Foreground="{StaticResource Text}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="CancelButton" Content="Cancel" Visibility="Collapsed" Click="Cancel_Click"/>
+                    <Button x:Name="ReplaceButton" Content="Replace original" Margin="6,0,0,0" Click="Replace_Click"/>
+                    <Button x:Name="SaveButton" Content="Save copy" Style="{StaticResource Primary}" Margin="6,0,0,0" Click="SaveCopy_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,244 @@
+<Window x:Class="Recorder.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Recorder.UI"
+        Title="Recorder" Width="1040" Height="680" MinWidth="760" MinHeight="500"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        FontFamily="{StaticResource UiFont}" FontSize="13"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="34"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Live status -->
+        <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Background="{StaticResource Pane}">
+            <Grid Margin="18,0">
+                <TextBlock x:Name="StatusLeft" Style="{StaticResource Mono}" VerticalAlignment="Center" FontSize="11.5"/>
+                <TextBlock x:Name="StatusRight" Style="{StaticResource Mono}" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="11.5"/>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Background="{StaticResource Pane}">
+                <ListBox x:Name="Nav" Style="{StaticResource Nav}" SelectionChanged="Nav_SelectionChanged">
+                    <ListBoxItem IsSelected="True">Clips</ListBoxItem>
+                    <ListBoxItem>General</ListBoxItem>
+                    <ListBoxItem>Video</ListBoxItem>
+                    <ListBoxItem>Audio</ListBoxItem>
+                    <ListBoxItem>Hotkeys</ListBoxItem>
+                    <ListBoxItem>Games</ListBoxItem>
+                    <ListBoxItem>Log</ListBoxItem>
+                </ListBox>
+            </Border>
+
+            <local:ClipsView x:Name="ClipsPage" Grid.Column="1"/>
+            <local:EditorView x:Name="EditorPage" Grid.Column="1" Visibility="Collapsed"/>
+
+            <ScrollViewer x:Name="PageScroll" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <Grid Margin="28,4,28,24" MaxWidth="640" HorizontalAlignment="Left">
+
+                    <!-- General -->
+                    <StackPanel x:Name="PageGeneral">
+                        <TextBlock Style="{StaticResource Section}" Text="CAPTURE"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Source">
+                            <Border Style="{StaticResource SegmentGroup}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="SourceDisplay" Style="{StaticResource Segment}" GroupName="Source" Content="Display" Checked="Any_Changed"/>
+                                    <RadioButton x:Name="SourceWindow" Style="{StaticResource Segment}" GroupName="Source" Content="Game window" Checked="Any_Changed"/>
+                                </StackPanel>
+                            </Border>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Display">
+                            <ComboBox x:Name="DisplayBox" MinWidth="280" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Capture cursor">
+                            <CheckBox x:Name="CursorBox" Click="Any_Changed"/>
+                        </HeaderedContentControl>
+
+                        <TextBlock Style="{StaticResource Section}" Text="REPLAY"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Replay buffer">
+                            <CheckBox x:Name="ReplayBox" Click="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Length">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ReplayLengthText" Style="{StaticResource Mono}" Width="48" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                <Slider x:Name="ReplayLengthSlider" Width="300" Minimum="5" Maximum="600" TickFrequency="5" IsSnapToTickEnabled="True"
+                                        SmallChange="5" LargeChange="30" IsMoveToPointEnabled="True" ValueChanged="ReplayLength_ValueChanged"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Reset buffer after clip">
+                            <CheckBox x:Name="ResetAfterClipBox" Click="Any_Changed" ToolTip="Each clip starts where the previous one ended"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Clip size">
+                            <TextBlock x:Name="ClipSizeText" Style="{StaticResource Mono}"/>
+                        </HeaderedContentControl>
+
+                        <TextBlock Style="{StaticResource Section}" Text="OUTPUT"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Save to">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="FolderBox" Width="240" FontFamily="{StaticResource MonoFont}" FontSize="12" LostKeyboardFocus="Folder_LostFocus"/>
+                                <Button Content="Browse" Margin="6,0,0,0" Click="Browse_Click"/>
+                                <Button Content="Open" Margin="6,0,0,0" Click="OpenFolder_Click"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Start with Windows">
+                            <CheckBox x:Name="StartupBox" Click="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Sounds">
+                            <CheckBox x:Name="SoundBox" Click="Any_Changed"/>
+                        </HeaderedContentControl>
+                    </StackPanel>
+
+                    <!-- Video -->
+                    <StackPanel x:Name="PageVideo" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource Section}" Text="OUTPUT"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Resolution">
+                            <ComboBox x:Name="ResolutionBox" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Frame rate">
+                            <ComboBox x:Name="FpsBox" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+
+                        <TextBlock Style="{StaticResource Section}" Text="ENCODER"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Codec">
+                            <ComboBox x:Name="CodecBox" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Encoder">
+                            <ComboBox x:Name="EncoderBox" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="In use">
+                            <TextBlock x:Name="EncoderInUse" Style="{StaticResource Mono}"/>
+                        </HeaderedContentControl>
+
+                        <TextBlock Style="{StaticResource Section}" Text="BITRATE"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Target">
+                            <ComboBox x:Name="BitrateBox" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Maximum">
+                            <ComboBox x:Name="MaxBitrateBox" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <TextBlock x:Name="VideoPending" Style="{StaticResource Mono}" Margin="0,14,0,0" Visibility="Collapsed" Text="Changes apply when the recording stops"/>
+                    </StackPanel>
+
+                    <!-- Audio -->
+                    <StackPanel x:Name="PageAudio" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource Section}" Text="SYSTEM"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Record system audio">
+                            <CheckBox x:Name="SystemAudioBox" Click="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Capture">
+                            <Border Style="{StaticResource SegmentGroup}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="AudioAll" Style="{StaticResource Segment}" GroupName="AudioMode" Content="All apps" Checked="Any_Changed"/>
+                                    <RadioButton x:Name="AudioGame" Style="{StaticResource Segment}" GroupName="AudioMode" Content="Game only" Checked="Any_Changed"/>
+                                </StackPanel>
+                            </Border>
+                        </HeaderedContentControl>
+
+                        <TextBlock Style="{StaticResource Section}" Text="MICROPHONE"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Record microphone">
+                            <CheckBox x:Name="MicBox" Click="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Device">
+                            <ComboBox x:Name="MicDeviceBox" MinWidth="280" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Volume">
+                            <ComboBox x:Name="MicVolumeBox" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+
+                        <TextBlock Style="{StaticResource Section}" Text="TRACKS"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Separate system and mic tracks">
+                            <CheckBox x:Name="SeparateBox" Click="Any_Changed"/>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Bitrate">
+                            <ComboBox x:Name="AudioBitrateBox" SelectionChanged="Any_Changed"/>
+                        </HeaderedContentControl>
+                    </StackPanel>
+
+                    <!-- Hotkeys -->
+                    <StackPanel x:Name="PageHotkeys" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource Section}" Text="HOTKEYS"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Start / stop recording">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="HotkeyRecordError" Foreground="{StaticResource Danger}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <TextBox x:Name="HotkeyRecordBox" Width="160" Tag="Record" IsReadOnly="True" IsReadOnlyCaretVisible="False" HorizontalContentAlignment="Center" FontFamily="{StaticResource MonoFont}" FontSize="12" ToolTip="Backspace to clear"
+                                         PreviewKeyDown="Hotkey_PreviewKeyDown" GotKeyboardFocus="Hotkey_GotFocus" LostKeyboardFocus="Hotkey_LostFocus"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Save clip">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="HotkeyClipError" Foreground="{StaticResource Danger}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <TextBox x:Name="HotkeyClipBox" Width="160" Tag="Clip" IsReadOnly="True" IsReadOnlyCaretVisible="False" HorizontalContentAlignment="Center" FontFamily="{StaticResource MonoFont}" FontSize="12" ToolTip="Backspace to clear"
+                                         PreviewKeyDown="Hotkey_PreviewKeyDown" GotKeyboardFocus="Hotkey_GotFocus" LostKeyboardFocus="Hotkey_LostFocus"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Switch display / game window">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="HotkeySwitchError" Foreground="{StaticResource Danger}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <TextBox x:Name="HotkeySwitchBox" Width="160" Tag="Switch" IsReadOnly="True" IsReadOnlyCaretVisible="False" HorizontalContentAlignment="Center" FontFamily="{StaticResource MonoFont}" FontSize="12" ToolTip="Backspace to clear"
+                                         PreviewKeyDown="Hotkey_PreviewKeyDown" GotKeyboardFocus="Hotkey_GotFocus" LostKeyboardFocus="Hotkey_LostFocus"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+                    </StackPanel>
+
+                    <!-- Games -->
+                    <StackPanel x:Name="PageGames" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource Section}" Text="DETECTED"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Current game">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="CurrentGameText" Style="{StaticResource Mono}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <Button x:Name="AddCurrentButton" Content="Add" Click="AddCurrent_Click"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <Grid Margin="0,22,0,4">
+                            <TextBlock Style="{StaticResource Section}" Margin="0" Text="FOLDER NAMES" VerticalAlignment="Center"/>
+                            <Button Content="Add exe" HorizontalAlignment="Right" Click="AddExe_Click"/>
+                        </Grid>
+                        <ItemsControl x:Name="GamesList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="0,6">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="220"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Exe}" Style="{StaticResource Mono}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                            <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" LostKeyboardFocus="GameName_LostFocus"/>
+                                            <Button Grid.Column="2" Content="Remove" Margin="6,0,0,0" Click="RemoveGame_Click" Tag="{Binding}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="GamesEmpty" Style="{StaticResource Mono}" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0" Text="Fullscreen games are detected automatically"/>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+
+            <!-- Log -->
+            <Grid x:Name="PageLog" Grid.Column="1" Visibility="Collapsed" Margin="28,22,28,24">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="11.5" TextWrapping="NoWrap"
+                         VerticalContentAlignment="Top" Padding="8,6" Foreground="{StaticResource TextSecondary}"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                    <Button Content="Open log folder" Click="OpenLogs_Click"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

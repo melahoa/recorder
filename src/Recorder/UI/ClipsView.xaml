@@ -1,0 +1,84 @@
+<UserControl x:Class="Recorder.UI.ClipsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Grid Margin="28,16,28,14">
+            <StackPanel Orientation="Horizontal">
+                <ComboBox x:Name="GameFilter" MinWidth="220" SelectionChanged="GameFilter_SelectionChanged"/>
+                <TextBlock x:Name="Summary" Style="{StaticResource Mono}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+            </StackPanel>
+            <Button Content="Open folder" HorizontalAlignment="Right" Click="OpenFolder_Click"/>
+        </Grid>
+
+        <!-- Rows of tiles, virtualized: only rows on screen exist, so thousands of clips stay cheap. -->
+        <ItemsControl x:Name="Rows" Grid.Row="1" Focusable="False" SizeChanged="Rows_SizeChanged"
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Standard" VirtualizingPanel.ScrollUnit="Pixel">
+            <ItemsControl.Template>
+                <ControlTemplate TargetType="ItemsControl">
+                    <ScrollViewer CanContentScroll="True" Focusable="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="28,0,16,12">
+                        <ItemsPresenter/>
+                    </ScrollViewer>
+                </ControlTemplate>
+            </ItemsControl.Template>
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel/>
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <ItemsControl ItemsSource="{Binding}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border x:Name="Tile" Width="258" Margin="0,0,12,12" BorderThickness="1" BorderBrush="{StaticResource Line}" Background="{StaticResource Pane}"
+                                        Tag="{Binding}" MouseLeftButtonUp="Tile_Click" Loaded="Tile_Loaded" Unloaded="Tile_Unloaded">
+                                    <Border.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Edit" Click="MenuEdit_Click"/>
+                                            <MenuItem Header="Play" Click="MenuPlay_Click"/>
+                                            <MenuItem Header="Show in folder" Click="MenuReveal_Click"/>
+                                            <Separator/>
+                                            <MenuItem Header="Delete" Click="MenuDelete_Click"/>
+                                        </ContextMenu>
+                                    </Border.ContextMenu>
+                                    <StackPanel>
+                                        <Grid Height="144" Background="#000000">
+                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <Border x:Name="DurationBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="#D0000000" Padding="5,1" Margin="6">
+                                                <TextBlock Text="{Binding DurationText}" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="#FFFFFF"/>
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel Margin="10,8,10,10">
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Meta}" Style="{StaticResource Mono}" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Tile" Property="BorderBrush" Value="{StaticResource LineStrong}"/>
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding DurationText}" Value="">
+                                        <Setter TargetName="DurationBadge" Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock x:Name="Empty" Grid.Row="1" Style="{StaticResource Mono}" Foreground="{StaticResource TextMuted}" Margin="28,4,28,0" Visibility="Collapsed"/>
+    </Grid>
+</UserControl>
