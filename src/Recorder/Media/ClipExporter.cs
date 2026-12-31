@@ -1,4 +1,4 @@
-﻿using FFmpeg.AutoGen;
+using FFmpeg.AutoGen;
 using Recorder.Util;
 
 namespace Recorder.Media;
@@ -124,7 +124,7 @@ public static unsafe class ClipExporter
                 var ost = ffmpeg.avformat_new_stream(oc, null);
                 FF.Check(ffmpeg.avcodec_parameters_copy(ost->codecpar, i == v && bsf != null ? bsf->par_out : ist->codecpar), "par copy");
                 if (i == v) { ost->codecpar->width = outW; ost->codecpar->height = outH; ost->avg_frame_rate = ist->avg_frame_rate; }
-                ost->codecpar->codec_tag = 0;
+                ost->codecpar->codec_tag = FF.Mp4Tag(ost->codecpar->codec_id);
                 ost->time_base = ist->time_base;
                 ost->disposition = ist->disposition;
                 ffmpeg.av_dict_copy(&ost->metadata, ist->metadata, 0);
@@ -149,6 +149,7 @@ public static unsafe class ClipExporter
             ffmpeg.av_seek_frame(ic, v, startTs[v], ffmpeg.AVSEEK_FLAG_BACKWARD);
 
             bool videoStarted = false, videoDone = false;
+            long videoEnd = 0;     // end of the last frame to show, on the input's clock
             var audioDone = new bool[ic->nb_streams];
             var lastDts = new long[ic->nb_streams];
             Array.Fill(lastDts, long.MinValue);
@@ -171,7 +172,10 @@ public static unsafe class ClipExporter
                             if ((pkt->flags & ffmpeg.AV_PKT_FLAG_KEY) == 0) continue;
                             videoStarted = true;
                         }
-                        if (pts >= endTs[s]) { videoDone = true; continue; }
+                        // In decode order: with B-frames, a frame past the end can still be needed by
+                        // earlier ones, so only stop once nothing before the end can follow.
+                        if ((pkt->dts != ffmpeg.AV_NOPTS_VALUE ? pkt->dts : pts) >= endTs[s]) { videoDone = true; continue; }
+                        if (pts < endTs[s]) videoEnd = Math.Max(videoEnd, pts + pkt->duration);
                         progress?.Invoke(Math.Clamp((ffmpeg.av_q2d(ist->time_base) * pts - o.Start) / (o.End - o.Start), 0, 1));
                     }
                     else
@@ -204,6 +208,10 @@ public static unsafe class ClipExporter
             ct.ThrowIfCancellationRequested();
             if (!videoStarted) throw new InvalidOperationException("No video in the selected range");
             FF.Check(ffmpeg.av_write_trailer(oc), "write trailer");
+            double shown = (videoEnd - startTs[v]) * ffmpeg.av_q2d(vst->time_base);
+            CloseOutput(oc);
+            oc = null;
+            Output.Mp4EditList.SetVideoDuration(output, shown);
             progress?.Invoke(1);
         }
         finally
@@ -324,7 +332,7 @@ public static unsafe class ClipExporter
             long target = Math.Clamp((long)(srcRate * area * 1.15), 6_000_000, 100_000_000);
             bool hevc = vpar->codec_id == AVCodecID.AV_CODEC_ID_HEVC;
             enc = OpenSoftwareInputEncoder(hevc, crop.W, crop.H, encTb, fr, target, out var encFmt, out string encName);
-            Log.Info($"Re-encoding {crop.W}x{crop.H} with {encName} at {target / 1_000_000} Mbps");
+            Log.Info($"Re-encoding {crop.W}x{crop.H} with {encName}, up to {target * 5 / 4 / 1_000_000} Mbps");
 
             AVFormatContext* ocNew = null;
             FF.Check(ffmpeg.avformat_alloc_output_context2(&ocNew, null, "mp4", output), "alloc output");
@@ -350,7 +358,7 @@ public static unsafe class ClipExporter
                     FF.Check(ffmpeg.avcodec_parameters_copy(ost->codecpar, ist->codecpar), "par copy");
                     ost->time_base = ist->time_base;
                 }
-                ost->codecpar->codec_tag = 0;
+                ost->codecpar->codec_tag = FF.Mp4Tag(ost->codecpar->codec_id);
                 ost->disposition = ist->disposition;
                 ffmpeg.av_dict_copy(&ost->metadata, ist->metadata, 0);
                 map[i] = next++;
@@ -478,7 +486,8 @@ public static unsafe class ClipExporter
         var names = hevc
             ? new[] { "hevc_nvenc", "hevc_amf", "hevc_qsv", "h264_nvenc", "h264_amf", "h264_qsv", "libopenh264" }
             : new[] { "h264_nvenc", "h264_amf", "h264_qsv", "libopenh264" };
-        foreach (var n in names)
+        // B-frames first; older cards don't support them.
+        foreach (var (n, bf) in names.SelectMany(x => x.EndsWith("_nvenc") ? new[] { (x, 3), (x, 0) } : new[] { (x, 0) }))
         {
             var codec = ffmpeg.avcodec_find_encoder_by_name(n);
             if (codec == null) continue;
@@ -490,8 +499,8 @@ public static unsafe class ClipExporter
             ctx->time_base = tb;
             ctx->framerate = fr;
             ctx->gop_size = (int)Math.Round(ffmpeg.av_q2d(fr) * 2);
-            ctx->max_b_frames = 0;
-            ctx->bit_rate = bitrate;
+            ctx->max_b_frames = bf;
+            ctx->bit_rate = n.EndsWith("_nvenc") ? 0 : bitrate;
             ctx->rc_max_rate = bitrate * 5 / 4;
             ctx->rc_buffer_size = (int)Math.Min(int.MaxValue, bitrate * 5 / 4);
             ctx->flags |= ffmpeg.AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -504,6 +513,8 @@ public static unsafe class ClipExporter
                 ffmpeg.av_opt_set(ctx->priv_data, "preset", "p6", 0);
                 ffmpeg.av_opt_set(ctx->priv_data, "tune", "hq", 0);
                 ffmpeg.av_opt_set(ctx->priv_data, "rc", "vbr", 0);
+                ffmpeg.av_opt_set(ctx->priv_data, "cq", "25", 0);
+                if (bf > 0) ffmpeg.av_opt_set(ctx->priv_data, "b_ref_mode", "middle", 0);
                 ffmpeg.av_opt_set(ctx->priv_data, "spatial-aq", "1", 0);
                 ffmpeg.av_opt_set(ctx->priv_data, "multipass", "qres", 0);
             }

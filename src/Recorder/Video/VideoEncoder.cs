@@ -6,8 +6,8 @@ using ID3D11Texture2D = Vortice.Direct3D11.ID3D11Texture2D;
 
 namespace Recorder.Video;
 
-/// <summary>Hardware H.264/HEVC encoder fed with NV12 D3D11 textures. Rate control is VBR with a
-/// hard peak and a one second VBV buffer, so file size is bounded by max bitrate × duration.</summary>
+/// <summary>Hardware H.264/HEVC encoder fed with NV12 D3D11 textures. Rate control is constant
+/// quality with a hard peak and a one second VBV buffer, so file size is bounded by max bitrate × duration.</summary>
 public sealed unsafe class VideoEncoder : IDisposable
 {
     private AVCodecContext* _ctx;
@@ -72,7 +72,7 @@ public sealed unsafe class VideoEncoder : IDisposable
             {
                 enc = new VideoEncoder(name, name.EndsWith("_nvenc") || name.EndsWith("_amf"), name == "libopenh264");
                 enc.Open(gpu, width, height, s);
-                Log.Info($"Encoder: {name} {width}x{height} {s.Fps} fps, {s.BitrateMbps}/{s.MaxBitrateMbps} Mbps");
+                Log.Info($"Encoder: {name} {width}x{height} {s.Fps} fps, {s.Quality.ToString().ToLowerInvariant()} quality, max {s.MaxBitrateMbps} Mbps, {enc._ctx->max_b_frames} B-frames");
                 return enc;
             }
             catch (Exception ex)
@@ -85,7 +85,25 @@ public sealed unsafe class VideoEncoder : IDisposable
         throw new InvalidOperationException("No usable video encoder. " + string.Join("; ", errors));
     }
 
+    /// <summary>B-frames save about a third (HEVC) or a tenth (H.264) at the same quality, but older
+    /// NVIDIA cards can't encode them, so fall back to none.</summary>
     private void Open(GpuDevice gpu, int width, int height, Settings s)
+    {
+        if (!Name.EndsWith("_nvenc")) { Open(gpu, width, height, s, 0); return; }
+        try { Open(gpu, width, height, s, 3); }
+        catch (Exception ex)
+        {
+            Log.Info($"{Name} without B-frames ({ex.Message})");
+            Dispose();
+            Open(gpu, width, height, s, 0);
+        }
+    }
+
+    /// <summary>NVENC constant-quality level; lower is better. Measured with VMAF on real gameplay:
+    /// 28 scores ~97-98 at 1080p, where the difference from the original can't be seen in motion.</summary>
+    public static int QualityLevel(VideoQuality q) => q switch { VideoQuality.High => 25, VideoQuality.Small => 31, _ => 28 };
+
+    private void Open(GpuDevice gpu, int width, int height, Settings s, int bFrames)
     {
         var codec = ffmpeg.avcodec_find_encoder_by_name(Name);
         if (codec == null) throw new InvalidOperationException("not in this FFmpeg build");
@@ -115,8 +133,10 @@ public sealed unsafe class VideoEncoder : IDisposable
         _ctx->time_base = new AVRational { num = 1, den = s.Fps };
         _ctx->framerate = new AVRational { num = s.Fps, den = 1 };
         _ctx->gop_size = s.Fps;                 // keyframe every second: clips start within 1 s of the target
-        _ctx->max_b_frames = 0;
-        _ctx->bit_rate = s.BitrateMbps * 1_000_000L;
+        _ctx->max_b_frames = bFrames;
+        // NVENC works from the quality level below. The others get an average to aim for.
+        _ctx->bit_rate = Name.EndsWith("_nvenc") ? 0
+            : s.MaxBitrateMbps * (s.Quality switch { VideoQuality.High => 900_000L, VideoQuality.Small => 450_000L, _ => 650_000L });
         _ctx->rc_max_rate = s.MaxBitrateMbps * 1_000_000L;
         _ctx->rc_buffer_size = (int)Math.Min(int.MaxValue, s.MaxBitrateMbps * 1_000_000L);
         _ctx->flags |= ffmpeg.AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -147,12 +167,19 @@ public sealed unsafe class VideoEncoder : IDisposable
         {
             Opt("preset", "p4");
             Opt("tune", "hq");
+            // Constant quality under a hard cap. A plain average target overspends: after hours of
+            // menus and desktop it has "saved up" bits and runs at the cap whenever something moves.
             Opt("rc", "vbr");
+            Opt("cq", QualityLevel(s.Quality).ToString());
+            if (bFrames > 0) Opt("b_ref_mode", "middle");
             Opt("multipass", "disabled");
             Opt("rc-lookahead", "0");
             Opt("spatial-aq", "1");
             Opt("no-scenecut", "1");
             Opt("forced-idr", "1");
+            // Frames that may be in flight before a slow GPU makes us wait. The default (4) only
+            // rides out 50 ms; a game saturating the GPU regularly takes 100-300 ms.
+            Opt("surfaces", Math.Clamp(s.Fps * 2 / 5, 16, 32).ToString());
             Opt("profile", hevc ? "main" : "high");
         }
         else if (Name.EndsWith("_amf"))

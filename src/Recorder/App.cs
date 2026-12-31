@@ -23,7 +23,7 @@ public static class App
 {
     public static int Run(string[] args)
     {
-        using var mutex = new Mutex(true, @"Local\Recorder.SingleInstance", out bool created);
+        using var mutex = new Mutex(true, @"Local\Recorder.SingleInstance" + RecorderApp.InstanceSuffix, out bool created);
         if (!created)
         {
             // Already running: ask that instance to show its window.
@@ -46,7 +46,9 @@ public static class App
 
 public sealed class RecorderApp : Application, IAppController
 {
-    public const string ShowEventName = @"Local\Recorder.Show";
+    /// <summary>A development build may run next to the installed copy.</summary>
+    public static readonly string InstanceSuffix = StartupRegistration.IsDevBuild ? ".Dev" : "";
+    public static readonly string ShowEventName = @"Local\Recorder.Show" + InstanceSuffix;
     private readonly bool _startedFromLogin;
     private Engine _engine = null!;
     private TrayIcon? _tray;

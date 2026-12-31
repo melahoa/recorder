@@ -9,6 +9,10 @@ internal static unsafe class FF
     public static readonly int EOF = -('E' | ('O' << 8) | ('F' << 16) | (' ' << 24));
     public static readonly AVRational MicroTb = new() { num = 1, den = 1_000_000 };
 
+    /// <summary>MP4 sample entry to ask for: hvc1 for HEVC (Apple players and Windows previews reject
+    /// FFmpeg's default hev1), otherwise let the muxer choose.</summary>
+    public static uint Mp4Tag(AVCodecID id) => id == AVCodecID.AV_CODEC_ID_HEVC ? 'h' | ((uint)'v' << 8) | ((uint)'c' << 16) | ((uint)'1' << 24) : 0;
+
     private static bool _initialized;
 
     public static void Init()

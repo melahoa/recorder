@@ -5,6 +5,20 @@ namespace Recorder.Platform;
 
 internal static partial class Native
 {
+    [DllImport("gdi32.dll")] private static extern int D3DKMTSetProcessSchedulingPriorityClass(IntPtr process, int priorityClass);
+    private static bool _gpuPriorityRaised;
+
+    /// <summary>Let our few small GPU jobs per frame go ahead of a game that has the GPU at 100%.
+    /// "High" on purpose: "realtime" is known to freeze NVIDIA drivers when video memory runs out.</summary>
+    public static void RaiseGpuPriority()
+    {
+        if (_gpuPriorityRaised) return;
+        _gpuPriorityRaised = true;
+        const int High = 4;
+        int status = D3DKMTSetProcessSchedulingPriorityClass(new IntPtr(-1), High);   // -1 = this process
+        if (status != 0) Util.Log.Info($"GPU scheduling priority not raised (0x{status:X8})");
+    }
+
     // ---------------- user32 ----------------
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);

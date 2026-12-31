@@ -127,6 +127,8 @@ public sealed class RecordingSession
     private readonly Func<string> _gameName;
     private long _queuedBytes;
     private volatile bool _stopRequested;
+    private long _endUs = long.MaxValue;
+    private readonly List<Task> _finalizers = new();
     private string? _stopReason;
 
     public DateTime Started { get; } = DateTime.Now;
@@ -144,9 +146,18 @@ public sealed class RecordingSession
         _thread.Start();
     }
 
+    public bool StopRequested => _stopRequested;
+
+    /// <summary>End the recording at this session time. The encoder runs a few hundred ms behind, so
+    /// the last frames are still on their way when the key is pressed.</summary>
+    public void StopAt(long endUs) => Volatile.Write(ref _endUs, endUs);
+
     public void Enqueue(Packet p)
     {
         if (_stopRequested || _queue.IsAddingCompleted) return;
+        long end = Volatile.Read(ref _endUs);
+        if (p.IsVideo && p.DtsUs >= end) { Stop(); return; }   // all frames before the end are in
+        if (!p.IsVideo && p.TimeUs >= end) return;
         long q = Interlocked.Add(ref _queuedBytes, p.Size);
         if (q > 768L * 1024 * 1024)
         {
@@ -172,6 +183,7 @@ public sealed class RecordingSession
         StreamSet? set = null;
         long lastSpaceCheck = 0;
         int segment = 1;
+        var early = new Queue<Packet>();   // audio that arrived before the first video frame it belongs with
         try
         {
             foreach (var p in _queue.GetConsumingEnumerable())
@@ -183,13 +195,22 @@ public sealed class RecordingSession
                     {
                         // Encoder was rebuilt (device lost, driver reset): close this file, continue in a new one.
                         Log.Warn("Recording continues in a new file after a pipeline restart");
-                        FinishFile(mux, part!);
+                        // Converting a long recording takes a while; don't hold up the new file for it.
+                        CloseFile(mux);
+                        string done = part!;
+                        _finalizers.Add(Task.Run(() => FinalizeFile(done)));
                         mux = null;
                         segment++;
                     }
                     if (mux == null)
                     {
-                        if (!(p.IsVideo && p.Key)) continue;
+                        if (!p.IsVideo)
+                        {
+                            early.Enqueue(p.AddRef());
+                            while (p.TimeUs - early.Peek().TimeUs > 5_000_000) early.Dequeue().Release();
+                            continue;
+                        }
+                        if (!p.Key) continue;
                         set = p.Set;
                         string final = OutputPaths.NewFilePath(_saveFolder, _gameName(), segment == 1 ? Started : DateTime.Now);
                         part = final + ".part";
@@ -199,6 +220,11 @@ public sealed class RecordingSession
                         Log.Info($"Recording to {final}");
                     }
                     mux.Write(p);
+                    while (early.TryDequeue(out var a))
+                    {
+                        if (a.Set == set) mux.Write(a);   // the muxer drops what precedes the first frame
+                        a.Release();
+                    }
                     BytesWritten = mux.BytesWritten;
 
                     long now = Environment.TickCount64;
@@ -220,19 +246,25 @@ public sealed class RecordingSession
             _queue.CompleteAdding();
             foreach (var p in _queue.GetConsumingEnumerable()) p.Release();
         }
-        if (mux != null) FinishFile(mux, part!);
+        Packet.ReleaseAll(early);
+        if (mux != null) { CloseFile(mux); FinalizeFile(part!); }
+        try { Task.WaitAll(_finalizers.ToArray()); } catch (Exception ex) { Log.Error("Finalizing a recording failed", ex); }
         Finished?.Invoke(this, _stopReason);
     }
 
-    private void FinishFile(Mp4Muxer mux, string part)
+    private static void CloseFile(Mp4Muxer mux)
     {
         try { mux.Close(); }
         catch (Exception ex) { Log.Warn($"Closing recording failed: {ex.Message}"); }
         mux.Dispose();
+    }
+
+    private void FinalizeFile(string part)
+    {
         string final = part[..^".part".Length];
         RecordingJournal.Finalize(part, final);
         RecordingJournal.Remove(part);
-        Files.Add(final);
+        lock (Files) Files.Add(final);
         Log.Info($"Recording saved: {final}");
     }
 }

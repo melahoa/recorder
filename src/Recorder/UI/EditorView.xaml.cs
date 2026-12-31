@@ -240,6 +240,9 @@ public partial class EditorView : UserControl
         if (tag == null) Crop.SetMode(false, null);
         else Crop.SetMode(true, tag == "free" ? null : double.Parse(tag, CultureInfo.InvariantCulture));
         Crop.IsHitTestVisible = Crop.Active;
+        // Windows' own player ignores a header crop on HEVC and shows the full frame, so suggest
+        // re-encoding there. Lossless can still be picked.
+        if (Crop.Active && _info.VideoCodec == "hevc") ModeReencode.IsChecked = true;
         UpdateVideoRect();
     }
 

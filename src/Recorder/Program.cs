@@ -44,12 +44,29 @@ public static class Program
             s.ReplayEnabled = true;
             s.ReplaySeconds = replaySec;
             s.ClipSound = false;
+            s.MicEnabled = false;
             s.ResetBufferAfterClip = args.Length > 4 && args[4] == "reset";
             using var engine = new Engine(s);
             var saved = new List<string>();
             engine.ClipSaved += p => { lock (saved) saved.Add(p); };
             engine.Notify += (m, e) => Log.Info($"notify: {m}");
             engine.Start();
+
+            if (args.Length > 4 && args[4] == "recover")
+            {
+                // Record across a simulated encoder failure: one recording, one clip, audio unbroken.
+                Thread.Sleep(replaySec * 1000);
+                engine.StartRecording();
+                Thread.Sleep(3000);
+                engine.SimulateFault();
+                Thread.Sleep(5000);
+                engine.SaveClip();
+                Thread.Sleep(500);
+                engine.StopRecording();
+                for (int i = 0; i < 100; i++) { lock (saved) if (saved.Count >= 2) break; Thread.Sleep(100); }
+                lock (saved) foreach (var f in saved) Log.Info($"output: {f}");
+                return saved.Count == 2 ? 0 : 1;
+            }
 
             if (s.ResetBufferAfterClip)
             {

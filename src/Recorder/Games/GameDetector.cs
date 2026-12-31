@@ -23,6 +23,7 @@ public sealed class GameDetector : IDisposable
         "riotclientux.exe", "battle.net.exe", "obs64.exe", "devenv.exe", "code.exe", "windowsterminal.exe",
         "powerpnt.exe", "winword.exe", "excel.exe", "mstsc.exe", "parsecd.exe", "nvidia overlay.exe", "nvcontainer.exe",
         "medal.exe", "recorder.exe", "rider64.exe", "unity.exe", "unrealeditor.exe", "blender.exe", "robloxstudiobeta.exe",
+        "screenclippinghost.exe", "snippingtool.exe", "pickerhost.exe", "sharex.exe", "lightshot.exe", "claude.exe",
     };
 
     private static readonly string[] GenericProductNames =
@@ -34,7 +35,12 @@ public sealed class GameDetector : IDisposable
     private readonly Timer _timer;
     private readonly ConcurrentDictionary<string, string> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _gate = new();
+    private const int ConfirmPolls = 3;          // a new game must stay in front this many seconds
+    private static readonly string WindowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
     private GameInfo? _current;
+    private GameInfo? _previous;                 // still-open game that the current one replaced
+    private GameInfo? _candidate;
+    private int _candidatePolls;
     private GameInfo? _last;
     private DateTime _lastSeen;
     private readonly uint _selfPid = (uint)Environment.ProcessId;
@@ -77,16 +83,28 @@ public sealed class GameDetector : IDisposable
             bool fire = false;
             var fg = Native.GetForegroundWindow();
             GameInfo? candidate = fg != IntPtr.Zero ? Classify(fg) : null;
+            bool listed = candidate != null && IsListed(candidate.Exe);
             lock (_gate)
             {
-                if (candidate != null && (_current == null || candidate.Hwnd != _current.Hwnd))
+                // Something fullscreen has to stay in front for a few seconds before it counts, so
+                // a screenshot overlay or a video popping up never takes over from the real game.
+                if (candidate == null || candidate.Hwnd == _current?.Hwnd) { _candidate = null; _candidatePolls = 0; }
+                else if (_candidate?.Hwnd == candidate.Hwnd) _candidatePolls++;
+                else { _candidate = candidate; _candidatePolls = 1; }
+
+                if (_candidate != null && (listed || _candidatePolls >= ConfirmPolls))
                 {
-                    _current = candidate;
-                    changed = candidate; fire = true;
+                    if (_current != null && Native.IsWindow(_current.Hwnd)) _previous = _current;
+                    _current = changed = _candidate;
+                    _candidate = null;
+                    _candidatePolls = 0;
+                    fire = true;
                 }
                 else if (_current != null && !Native.IsWindow(_current.Hwnd))
                 {
-                    _current = null;
+                    // Fall back to the game that was running before, if it's still open.
+                    _current = changed = _previous != null && Native.IsWindow(_previous.Hwnd) ? _previous : null;
+                    _previous = null;
                     fire = true;
                 }
                 if (_current != null) { _last = _current; _lastSeen = DateTime.UtcNow; }
@@ -109,12 +127,14 @@ public sealed class GameDetector : IDisposable
         var info = Describe(hwnd);
         if (info == null || info.Pid == _selfPid) return null;
 
-        var s = _settings();
-        bool listed = s.Games.Any(g => string.Equals(g.Exe, info.Exe, StringComparison.OrdinalIgnoreCase));
-        if (listed) return info;
+        if (IsListed(info.Exe)) return info;
         if (NotGames.Contains(info.Exe)) return null;
+        if (info.ExePath.StartsWith(WindowsDir, StringComparison.OrdinalIgnoreCase)) return null;   // part of Windows
         return IsFullscreen(hwnd) ? info : null;
     }
+
+    private bool IsListed(string exe) =>
+        _settings().Games.Any(g => string.Equals(g.Exe, exe, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsFullscreen(IntPtr hwnd)
     {

@@ -80,7 +80,6 @@ public sealed class AudioMixer : IDisposable
     private readonly Track[] _tracks;
     private readonly AacEncoder[] _encoders;
     private readonly long _t0;
-    private readonly Action<int, IntPtr> _onPacket;
     private Thread? _thread;
     private volatile bool _stop;
     private readonly object _sourceGate = new();
@@ -90,13 +89,16 @@ public sealed class AudioMixer : IDisposable
     public IReadOnlyList<AacEncoder> Encoders => _encoders;
     public long HeartbeatTicks;
 
+    /// <summary>Receives encoded packets. Replaced when a rebuilt pipeline takes over the mixer.</summary>
+    public volatile Action<int, IntPtr> OnPacket;
+
     public AudioMixer(AudioSource? system, AudioSource? mic, float micGain, bool separateTracks, int bitrateKbps, long t0, Action<int, IntPtr> onPacket)
     {
         _system = system;
         _mic = mic;
         _micGain = micGain;
         _t0 = t0;
-        _onPacket = onPacket;
+        OnPacket = onPacket;
 
         var tracks = new List<Track>();
         if (system != null && mic != null)
@@ -187,7 +189,7 @@ public sealed class AudioMixer : IDisposable
                     default: src = mic; break;
                 }
                 int trackIndex = t;
-                try { _encoders[t].Encode(src, pts, p => _onPacket(trackIndex, p)); }
+                try { _encoders[t].Encode(src, pts, p => OnPacket(trackIndex, p)); }
                 catch (Exception ex) { Log.Error($"AAC encode failed on track {t}", ex); }
             }
             block++;

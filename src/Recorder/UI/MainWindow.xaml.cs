@@ -137,14 +137,14 @@ public partial class MainWindow : Window
         foreach (int h in new[] { 2160, 1440, 1080, 720 }) if (h < nativeH) res.Add(($"{h}p", h));
         Fill(ResolutionBox, res, s.OutputHeight);
         Fill(FpsBox, new[] { 30, 60, 90, 120, 144 }.Select(v => ($"{v} fps", v)), s.Fps);
-        Fill(CodecBox, new[] { ("H.264", VideoCodec.H264), ("HEVC", VideoCodec.Hevc) }, s.Codec);
+        Fill(CodecBox, new[] { ("H.264", VideoCodec.H264), ("HEVC (smaller files)", VideoCodec.Hevc) }, s.Codec);
         Fill(EncoderBox, new[]
         {
             ("Automatic", EncoderChoice.Auto), ("NVIDIA NVENC", EncoderChoice.Nvenc), ("AMD AMF", EncoderChoice.Amf),
             ("Intel Quick Sync", EncoderChoice.Qsv), ("Software (OpenH264)", EncoderChoice.Software),
         }, s.Encoder);
         var rates = new[] { 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200 };
-        Fill(BitrateBox, WithCurrent(rates.Select(v => ($"{v} Mbps", v)), s.BitrateMbps, v => $"{v} Mbps"), s.BitrateMbps);
+        Fill(QualityBox, new[] { ("High", VideoQuality.High), ("Balanced", VideoQuality.Balanced), ("Small files", VideoQuality.Small) }, s.Quality);
         Fill(MaxBitrateBox, WithCurrent(rates.Select(v => ($"{v} Mbps", v)), s.MaxBitrateMbps, v => $"{v} Mbps"), s.MaxBitrateMbps);
 
         SystemAudioBox.IsChecked = s.SystemAudioEnabled;
@@ -240,15 +240,8 @@ public partial class MainWindow : Window
         s.Fps = Get(FpsBox, 60);
         s.Codec = Get(CodecBox, VideoCodec.H264);
         s.Encoder = Get(EncoderBox, EncoderChoice.Auto);
-        s.BitrateMbps = Get(BitrateBox, s.BitrateMbps);
+        s.Quality = Get(QualityBox, VideoQuality.Balanced);
         s.MaxBitrateMbps = Get(MaxBitrateBox, s.MaxBitrateMbps);
-        if (s.MaxBitrateMbps < s.BitrateMbps)
-        {
-            s.MaxBitrateMbps = s.BitrateMbps;
-            _loading = true;
-            foreach (ComboBoxItem it in MaxBitrateBox.Items) if (it.Tag is int v && v == s.BitrateMbps) MaxBitrateBox.SelectedItem = it;
-            _loading = false;
-        }
         s.SystemAudioEnabled = SystemAudioBox.IsChecked == true;
         s.SystemAudio = AudioGame.IsChecked == true ? SystemAudioMode.GameOnly : SystemAudioMode.AllApps;
         s.MicEnabled = MicBox.IsChecked == true;

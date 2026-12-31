@@ -39,7 +39,7 @@ public sealed unsafe class Mp4Muxer : IDisposable
             var info = set.Streams[i];
             var st = ffmpeg.avformat_new_stream(_oc, null);
             FF.Check(ffmpeg.avcodec_parameters_copy(st->codecpar, info.Par), "avcodec_parameters_copy");
-            st->codecpar->codec_tag = 0;
+            st->codecpar->codec_tag = FF.Mp4Tag(st->codecpar->codec_id);
             st->time_base = info.TimeBase;
             if (info.IsVideo) st->avg_frame_rate = new AVRational { num = set.Fps, den = 1 };
             ffmpeg.av_dict_set(&st->metadata, "handler_name", info.Title, 0);
@@ -48,7 +48,7 @@ public sealed unsafe class Mp4Muxer : IDisposable
 
         FF.Check(ffmpeg.avio_open(&_oc->pb, path, ffmpeg.AVIO_FLAG_WRITE), $"open {path}");
         AVDictionary* opts = null;
-        if (fragmented) ffmpeg.av_dict_set(&opts, "movflags", "frag_keyframe+empty_moov+default_base_moof", 0);
+        if (fragmented) ffmpeg.av_dict_set(&opts, "movflags", "frag_keyframe+delay_moov+default_base_moof", 0);
         else if (faststart) ffmpeg.av_dict_set(&opts, "movflags", "+faststart", 0);
         int r = ffmpeg.avformat_write_header(_oc, &opts);
         ffmpeg.av_dict_free(&opts);
@@ -72,7 +72,8 @@ public sealed unsafe class Mp4Muxer : IDisposable
         long dts = p.Dts - _offsets[p.Stream];
         // Negative video timestamps are the hidden lead-in to an exact start; audio before 0 is dropped.
         if (!p.IsVideo && (dts < 0 || pts < 0)) return false;
-        if (p.IsVideo && _startUs == null && (dts < 0 || pts < 0)) return false;
+        // (With B-frames the first decode times are negative too; only display times count here.)
+        if (p.IsVideo && _startUs == null && pts < 0) return false;
         if (dts <= _lastDts[p.Stream]) return false;
         _lastDts[p.Stream] = dts;
 
@@ -140,7 +141,7 @@ public sealed unsafe class Mp4Muxer : IDisposable
                 var ist = ic->streams[i];
                 var ost = ffmpeg.avformat_new_stream(oc, null);
                 FF.Check(ffmpeg.avcodec_parameters_copy(ost->codecpar, ist->codecpar), "avcodec_parameters_copy");
-                ost->codecpar->codec_tag = 0;
+                ost->codecpar->codec_tag = FF.Mp4Tag(ost->codecpar->codec_id);
                 ost->time_base = ist->time_base;
                 ost->avg_frame_rate = ist->avg_frame_rate;
                 ost->disposition = ist->disposition;

@@ -6,6 +6,8 @@ namespace Recorder.Util;
 public enum CaptureSource { Display, GameWindow }
 public enum VideoCodec { H264, Hevc }
 public enum EncoderChoice { Auto, Nvenc, Amf, Qsv, Software }
+/// <summary>How much detail to keep. Bits follow the content: quiet scenes stay small.</summary>
+public enum VideoQuality { High, Balanced, Small }
 public enum SystemAudioMode { AllApps, GameOnly }
 
 public sealed class GameEntry
@@ -47,8 +49,8 @@ public sealed class Settings
     public int Fps { get; set; } = 60;
     public VideoCodec Codec { get; set; } = VideoCodec.H264;
     public EncoderChoice Encoder { get; set; } = EncoderChoice.Auto;
-    public int BitrateMbps { get; set; } = 50;
-    public int MaxBitrateMbps { get; set; } = 60;
+    public VideoQuality Quality { get; set; } = VideoQuality.Balanced;
+    public int MaxBitrateMbps { get; set; } = 40;
 
     // Audio
     public SystemAudioMode SystemAudio { get; set; } = SystemAudioMode.AllApps;
@@ -73,8 +75,7 @@ public sealed class Settings
     {
         ReplaySeconds = Math.Clamp((int)Math.Round(ReplaySeconds / 5.0) * 5, 5, 600);
         Fps = Fps is 30 or 60 or 90 or 120 or 144 ? Fps : 60;
-        BitrateMbps = Math.Clamp(BitrateMbps, 2, 200);
-        MaxBitrateMbps = Math.Clamp(MaxBitrateMbps, BitrateMbps, 250);
+        MaxBitrateMbps = Math.Clamp(MaxBitrateMbps, 5, 250);
         MicVolume = Math.Clamp(MicVolume, 0, 200);
         AudioBitrateKbps = Math.Clamp(AudioBitrateKbps, 96, 320);
         if (OutputHeight != 0 && OutputHeight is not (720 or 1080 or 1440 or 2160)) OutputHeight = 0;
@@ -84,7 +85,7 @@ public sealed class Settings
 
     /// <summary>Settings that require the capture/encode pipeline to be rebuilt.</summary>
     public string PipelineKey() =>
-        $"{Monitor}|{CaptureCursor}|{OutputHeight}|{Fps}|{Codec}|{Encoder}|{BitrateMbps}|{MaxBitrateMbps}|{SystemAudio}|{SystemAudioEnabled}|{MicEnabled}|{MicDevice}|{SeparateAudioTracks}|{AudioBitrateKbps}";
+        $"{Monitor}|{CaptureCursor}|{OutputHeight}|{Fps}|{Codec}|{Encoder}|{Quality}|{MaxBitrateMbps}|{SystemAudio}|{SystemAudioEnabled}|{MicEnabled}|{MicDevice}|{SeparateAudioTracks}|{AudioBitrateKbps}";
 }
 
 public static class SettingsStore

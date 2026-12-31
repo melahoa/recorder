@@ -12,6 +12,7 @@ public sealed class ReplayBuffer
     private long _bytes;
     private long _windowUs;
     private int _generation = -1;
+    private long _newestVideoUs = long.MinValue;
     private long _floorUs = long.MinValue;     // with "reset after clip": nothing before this goes in a clip
 
     public ReplayBuffer(int seconds) { _windowUs = seconds * 1_000_000L; }
@@ -39,6 +40,9 @@ public sealed class ReplayBuffer
     public void SetFloor(long us) { lock (_gate) _floorUs = Math.Max(_floorUs, us); }
     public void ClearFloor() { lock (_gate) _floorUs = long.MinValue; }
 
+    /// <summary>Every frame before this time has arrived. Trails real time by the encoder's queue.</summary>
+    public long NewestVideoUs { get { lock (_gate) return _newestVideoUs; } }
+
     public void Add(Packet p)
     {
         lock (_gate)
@@ -52,6 +56,7 @@ public sealed class ReplayBuffer
             if (_packets.Count == _head && !(p.IsVideo && p.Key)) { p.Release(); return; }
             _packets.Add(p);
             _bytes += p.Size;
+            if (p.IsVideo) _newestVideoUs = p.DtsUs;
             if (p.IsVideo && p.Key) Trim(p.TimeUs);
         }
     }
@@ -115,13 +120,18 @@ public sealed class ReplayBuffer
                 // previous clip is never repeated (key presses don't land on frame boundaries).
                 startUs = long.MaxValue;
                 for (int i = start; i < _packets.Count; i++)
-                    if (_packets[i].IsVideo && _packets[i].TimeUs >= floorUs) { startUs = _packets[i].TimeUs; break; }
+                    if (_packets[i].IsVideo && _packets[i].TimeUs >= floorUs) startUs = Math.Min(startUs, _packets[i].TimeUs);
                 if (startUs == long.MaxValue) return result;
             }
+            // The last frames before the end may be B-frames that need a later frame to decode, so
+            // take everything up to the last one in decode order.
+            int lastVideo = -1;
+            for (int i = _packets.Count - 1; i >= start; i--)
+                if (_packets[i].IsVideo && _packets[i].TimeUs < endUs) { lastVideo = i; break; }
             for (int i = start; i < _packets.Count; i++)
             {
                 var p = _packets[i];
-                if (p.TimeUs >= endUs) continue;                    // end at the key press
+                if (p.IsVideo ? i > lastVideo : p.TimeUs >= endUs) continue;   // end at the key press
                 if (!p.IsVideo && p.TimeUs < startUs) continue;     // audio starts exactly at the start
                 result.Add(p.AddRef());
             }
@@ -139,6 +149,7 @@ public sealed class ReplayBuffer
         _packets.Clear();
         _head = 0;
         _bytes = 0;
+        _newestVideoUs = long.MinValue;
         _floorUs = long.MinValue;
     }
 }

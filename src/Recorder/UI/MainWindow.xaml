@@ -118,11 +118,11 @@
                             <TextBlock x:Name="EncoderInUse" Style="{StaticResource Mono}"/>
                         </HeaderedContentControl>
 
-                        <TextBlock Style="{StaticResource Section}" Text="BITRATE"/>
-                        <HeaderedContentControl Style="{StaticResource Row}" Header="Target">
-                            <ComboBox x:Name="BitrateBox" SelectionChanged="Any_Changed"/>
+                        <TextBlock Style="{StaticResource Section}" Text="FILE SIZE"/>
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Quality">
+                            <ComboBox x:Name="QualityBox" SelectionChanged="Any_Changed"/>
                         </HeaderedContentControl>
-                        <HeaderedContentControl Style="{StaticResource Row}" Header="Maximum">
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Maximum bitrate">
                             <ComboBox x:Name="MaxBitrateBox" SelectionChanged="Any_Changed"/>
                         </HeaderedContentControl>
                         <TextBlock x:Name="VideoPending" Style="{StaticResource Mono}" Margin="0,14,0,0" Visibility="Collapsed" Text="Changes apply when the recording stops"/>

@@ -26,7 +26,12 @@ public sealed unsafe class CapturePipeline : IDisposable
     public int Height { get; }
     public int Fps { get; }
     public string EncoderName => _venc.Name;
-    public IntPtr Monitor { get; }
+    public IntPtr Monitor { get; private set; }
+    /// <summary>Same timeline and stream headers as the pipeline it replaced, so buffered footage and
+    /// a running recording carry straight on.</summary>
+    public bool ContinuesPrevious { get; }
+    /// <summary>What the video thread is doing, for stall reports.</summary>
+    public volatile string Stage = "starting";
 
     public volatile Exception? Fault;
     public long VideoHeartbeat = Environment.TickCount64;
@@ -43,11 +48,13 @@ public sealed unsafe class CapturePipeline : IDisposable
     private volatile bool _stop;
     private volatile CaptureTarget _target;
     private int _keyRequest;
+    private bool _mixerHandedOver;
+    private bool _videoStopped;
 
     public AudioMixer Mixer => _mixer;
     public bool GpuRemoved => _gpu.IsRemoved;
 
-    public CapturePipeline(int generation, Settings s, IntPtr hMonitor, CaptureTarget target, uint gamePid, Action<Packet> sink)
+    public CapturePipeline(int generation, Settings s, IntPtr hMonitor, CaptureTarget target, uint gamePid, Action<Packet> sink, CapturePipeline? previous = null)
     {
         Generation = generation;
         Monitor = hMonitor;
@@ -77,6 +84,23 @@ public sealed unsafe class CapturePipeline : IDisposable
             throw;
         }
 
+        var video = new StreamInfo(_venc.Context, "Video", true);
+        if (previous != null)
+        {
+            // Recovering from a failure: keep the clock and the audio (which never stopped), so only
+            // the frames lost during the failure are missing.
+            T0 = previous.T0;
+            _mixer = previous._mixer;
+            ContinuesPrevious = previous.Streams.Streams[0].Matches(video);
+            if (ContinuesPrevious)
+            {
+                Streams = previous.Streams;
+                Generation = previous.Generation;
+            }
+            else Streams = new StreamSet(generation, previous.Streams.Streams.Skip(1).Prepend(video).ToArray(), Width, Height, Fps, _venc.Name);
+            return;
+        }
+
         T0 = Stopwatch.GetTimestamp();
 
         AudioSource? system = null, mic = null;
@@ -86,7 +110,7 @@ public sealed unsafe class CapturePipeline : IDisposable
 
         _mixer = new AudioMixer(system, mic, s.MicVolume / 100f, s.SeparateAudioTracks, s.AudioBitrateKbps, T0, OnAudioPacket);
 
-        var streams = new List<StreamInfo> { new(_venc.Context, "Video", true) };
+        var streams = new List<StreamInfo> { video };
         for (int i = 0; i < _mixer.Tracks.Count; i++)
         {
             string title = _mixer.Tracks[i] switch
@@ -100,19 +124,32 @@ public sealed unsafe class CapturePipeline : IDisposable
         Streams = new StreamSet(generation, streams.ToArray(), Width, Height, Fps, _venc.Name);
     }
 
-    public void Start()
+    public void Start(CapturePipeline? previous = null)
     {
-        _mixer.Start();
+        if (previous == null) _mixer.Start();
+        else
+        {
+            previous._mixerHandedOver = true;
+            _mixer.OnPacket = OnAudioPacket;
+        }
         _videoThread = new Thread(VideoLoop) { IsBackground = true, Name = "video", Priority = ThreadPriority.Highest };
         _videoThread.Start();
     }
 
     public void SetTarget(CaptureTarget target) => _target = target;
     public CaptureTarget Target => _target;
+
+    /// <summary>Follow the primary display when it moves to another monitor of the same size.</summary>
+    public void MoveToMonitor(IntPtr hMonitor)
+    {
+        Monitor = hMonitor;
+        if (!_target.IsWindow) _target = CaptureTarget.Monitor(hMonitor);
+    }
     public void RequestKeyframe() => Interlocked.Exchange(ref _keyRequest, 1);
 
     private void OnVideoPacket(IntPtr pkt)
     {
+        if (_stop) return;   // a replacement may already be writing to the same timeline
         var p = Packet.From(Streams, 0, (AVPacket*)pkt, _venc.TimeBase);
         _sink(p);
     }
@@ -136,6 +173,7 @@ public sealed unsafe class CapturePipeline : IDisposable
         try
         {
             WgcCapture.RequestBorderlessAccess();
+            index = (long)((Stopwatch.GetTimestamp() - T0) / period);
             while (!_stop)
             {
                 // Pace to the frame clock.
@@ -157,6 +195,7 @@ public sealed unsafe class CapturePipeline : IDisposable
                     index = current;
                 }
                 long tLoop = Stopwatch.GetTimestamp();
+                Stage = "capture";
 
                 // Keep the capture session pointed at the requested target, recreating it if it died.
                 var want = _target;
@@ -201,10 +240,12 @@ public sealed unsafe class CapturePipeline : IDisposable
                     }
                 }
                 long tCaptured = Stopwatch.GetTimestamp();
+                Stage = "convert";
 
                 using (var nv12 = _venc.AcquireTexture())
                     _proc.ConvertToNv12(nv12);
                 long tConverted = Stopwatch.GetTimestamp();
+                Stage = "encode";
                 bool key = Interlocked.Exchange(ref _keyRequest, 0) == 1;
                 _venc.Encode(index, key, OnVideoPacket);
                 long tEncoded = Stopwatch.GetTimestamp();
@@ -215,6 +256,7 @@ public sealed unsafe class CapturePipeline : IDisposable
                 FramesEncoded++;
                 index++;
                 VideoHeartbeat = Environment.TickCount64;
+                Stage = "wait";
             }
         }
         catch (Exception ex)
@@ -259,18 +301,27 @@ public sealed unsafe class CapturePipeline : IDisposable
         _gc2AtLastCheck = gc2;
     }
 
-    public void Dispose()
+    /// <summary>Stop capture and encoding but leave the audio running for a replacement pipeline.</summary>
+    public void StopVideo()
     {
+        if (_videoStopped) return;
+        _videoStopped = true;
         _stop = true;
-        _mixer.Dispose();
         if (_videoThread != null && !_videoThread.Join(3000))
         {
             // A thread stuck inside the driver still owns these objects; leaking them is safer than freeing them under it.
-            Log.Warn("Video thread did not stop in time; abandoning its GPU resources");
+            Log.Warn($"Video thread did not stop in time (stuck in {Stage}); abandoning its GPU resources");
             return;
         }
         _venc.Dispose();
         _proc.Dispose();
         _gpu.Dispose();
+    }
+
+    public void Dispose()
+    {
+        _stop = true;
+        if (!_mixerHandedOver) _mixer.Dispose();
+        StopVideo();
     }
 }

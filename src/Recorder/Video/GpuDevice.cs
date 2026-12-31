@@ -77,7 +77,9 @@ public sealed class GpuDevice : IDisposable
         // Fails without privileges on some systems, which is fine.
         using (var dxgiDevice = device.QueryInterface<IDXGIDevice>())
         {
-            try { dxgiDevice.SetGPUThreadPriority(7); } catch { }
+            Native.RaiseGpuPriority();
+            var pr = dxgiDevice.SetGPUThreadPriority(7);
+            if (pr.Failure) Log.Info($"GPU thread priority not raised ({pr})");
 
             Native.Check(Native.CreateDirect3D11DeviceFromDXGIDevice(dxgiDevice.NativePointer, out IntPtr inspectable), "CreateDirect3D11DeviceFromDXGIDevice");
             var winrt = WinRT.MarshalInterface<IDirect3DDevice>.FromAbi(inspectable);

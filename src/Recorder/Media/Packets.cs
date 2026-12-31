@@ -21,6 +21,15 @@ public sealed unsafe class StreamInfo
         IsVideo = isVideo;
     }
 
+    /// <summary>Same codec, size and headers: packets from both can share one file.</summary>
+    public bool Matches(StreamInfo o)
+    {
+        AVCodecParameters* a = Par, b = o.Par;
+        return a->codec_id == b->codec_id && a->width == b->width && a->height == b->height
+            && TimeBase.num == o.TimeBase.num && TimeBase.den == o.TimeBase.den
+            && new ReadOnlySpan<byte>(a->extradata, a->extradata_size).SequenceEqual(new ReadOnlySpan<byte>(b->extradata, b->extradata_size));
+    }
+
     ~StreamInfo()
     {
         var p = Par;
@@ -56,6 +65,7 @@ public sealed unsafe class Packet
     public int Stream;
     public long Pts, Dts, Duration;      // in the stream's time base
     public long TimeUs;                  // pts on the session clock, microseconds
+    public long DtsUs;                   // decode time; with B-frames, frames arrive in this order
     public bool Key;
     public byte* Data;
     public int Size;
@@ -78,6 +88,7 @@ public sealed unsafe class Packet
             _refs = 1,
         };
         p.TimeUs = FF.ToMicros(p.Pts, tb);
+        p.DtsUs = FF.ToMicros(p.Dts, tb);
         Buffer.MemoryCopy(pkt->data, p.Data, pkt->size, pkt->size);
         return p;
     }
